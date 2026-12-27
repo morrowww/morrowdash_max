@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgyAssistant</title>
+  <link rel="stylesheet" href="./xterm.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      -webkit-user-select: none;
+      user-select: none;
+      font-family: "SF Mono", Menlo, Monaco, monospace;
+    }
+
+    #terminal-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      padding: 5px 7px;
+      background: #000000;
+      border: 1px solid #0b2f35;
+      overflow: hidden;
+    }
+
+    .corner {
+      position: fixed;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      z-index: 30;
+    }
+    .corner.tl { top: 0; left: 0; border-top: 1px solid #006c82; border-left: 1px solid #006c82; }
+    .corner.tr { top: 0; right: 0; border-top: 1px solid #006c82; border-right: 1px solid #006c82; }
+    .corner.bl { bottom: 0; left: 0; border-bottom: 1px solid #006c82; border-left: 1px solid #006c82; }
+    .corner.br { bottom: 0; right: 0; border-bottom: 1px solid #006c82; border-right: 1px solid #006c82; }
+
+    .xterm {
+      height: 100%;
+      width: 100%;
+      background: #000000 !important;
+    }
+
+    .xterm-viewport {
+      background-color: #000000 !important;
+      overflow-y: hidden !important;
+      scrollbar-width: none;
+    }
+
+    .xterm-viewport::-webkit-scrollbar {
+      display: none;
+    }
+
+    .xterm-screen {
+      background-color: #000000 !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="corner tl"></div>
+  <div class="corner tr"></div>
+  <div class="corner bl"></div>
+  <div class="corner br"></div>
+  <div id="terminal-container"></div>
+
+  <script src="./xterm.js"></script>
+  <script src="./addon-fit.js"></script>
+  <script src="./addon-web-links.js"></script>
+  <script src="./addon-unicode11.js"></script>
+  <script>
+    (function () {
+      function post(type, payload) {
+        try {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pty) {
+            window.webkit.messageHandlers.pty.postMessage(Object.assign({ type: type }, payload || {}));
+          }
+        } catch (err) {
+          console.error('Bridge post error:', err);
+        }
+      }
+
+      function base64ToUint8Array(b64) {
+        const bin = atob(b64);
+        const len = bin.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      function base64ToUtf8(b64) {
+        const bytes = base64ToUint8Array(b64);
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+
+      const initialFontSize = window.__INITIAL_FONT_SIZE || 13;
+
+      // Minimal pitch-dark AgyAssistant palette & Ghostty config match
+      const term = new window.Terminal({
+        allowTransparency: false,
+        allowProposedApi: true,
+        cursorBlink: false,
+        cursorStyle: 'block',
+        fontFamily: '"SF Mono", Menlo, Monaco, ui-monospace, monospace',
+        fontSize: initialFontSize,
+        fontWeight: '400',
+        fontWeightBold: '700',
+        lineHeight: 1.04,
+        letterSpacing: 0,
+        scrollback: 5000,
+        macOptionIsMeta: true,
+        macOptionClickForcesSelection: true,
+        rightClickSelectsWord: false,
+        drawBoldTextInBrightColors: true,
+        theme: {
+          background: '#000000',
+          foreground: '#cdf5f0',
+          cursor: '#00f0ff',
+          cursorAccent: '#000000',
+          selectionBackground: 'rgba(0, 240, 255, 0.25)',
+          selectionForeground: '#ebfcff',
+          black: '#000000',
+          red: '#dc4b6e',
+          green: '#00d778',
+          yellow: '#87eb8c',
+          blue: '#00cdf5',
+          magenta: '#eb4baf',
+          cyan: '#00ebdc',
+          white: '#cdebf0',
+          brightBlack: '#73989e',
+          brightRed: '#ff5f96',
+          brightGreen: '#46ff9b',
+          brightYellow: '#b9ffb4',
+          brightBlue: '#5ff0ff',
+          brightMagenta: '#ff78d2',
+          brightCyan: '#6efff5',
+          brightWhite: '#ebfcff'
+        }
+      });
+
+      const fitAddon = new window.FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+
+      if (window.WebLinksAddon && window.WebLinksAddon.WebLinksAddon) {
+        const webLinksAddon = new window.WebLinksAddon.WebLinksAddon(function (event, uri) {
+          event.preventDefault();
+          post('openUrl', { url: uri });
+        });
+        term.loadAddon(webLinksAddon);
+      }
+
+      if (window.Unicode11Addon && window.Unicode11Addon.Unicode11Addon) {
+        const unicode11Addon = new window.Unicode11Addon.Unicode11Addon();
+        term.loadAddon(unicode11Addon);
+        term.unicode.activeVersion = '11';
+      }
+
+      const container = document.getElementById('terminal-container');
+      term.open(container);
+
+      term.attachCustomKeyEventHandler(function (ev) {
+        if (ev.type !== 'keydown') return true;
+
+        // Shift+Enter -> newline for multi-line prompt input
+        if (ev.key === 'Enter' && ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+          post('input', { data: '\x1b\r' });
+          return false;
+        }
+
+        if (ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+          const key = ev.key.toLowerCase();
+          if (key === 'c') {
+            post('copy', { text: term.hasSelection() ? term.getSelection() : '' });
+            return false;
+          }
+          if (key === 'v') {
+            post('paste', {});
+            return false;
+          }
+          if (key === 'k') {
+            term.clear();
+            return false;
+          }
+          if (key === 'a') {
+            term.selectAll();
+            return false;
+          }
+          if (key === '=' || key === '+') {
+            post('fontDelta', { delta: 1 });
+            return false;
+          }
+          if (key === '-') {
+            post('fontDelta', { delta: -1 });
+            return false;
+          }
+          if (key === '0') {
+            post('fontDelta', { delta: 0 });
+            return false;
+          }
+        }
+
+        return true;
+      });
+
+      term.onData(function (data) {
+        post('input', { data: data });
+      });
+
+      term.onBinary(function (data) {
+        const bytes = new Uint8Array(data.length);
+        for (let i = 0; i < data.length; i++) {
+          bytes[i] = data.charCodeAt(i) & 0xff;
+        }
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) {
+          bin += String.fromCharCode(bytes[i]);
+        }
+        post('binary', { base64: btoa(bin) });
+      });
+
+      let lastCols = 0;
+      let lastRows = 0;
+      function emitResizeIfNeeded() {
+        const cols = term.cols;
+        const rows = term.rows;
+        if (cols > 0 && rows > 0 && (cols !== lastCols || rows !== lastRows)) {
+          lastCols = cols;
+          lastRows = rows;
+          post('resize', { cols: cols, rows: rows });
+        }
+      }
+
+      term.onResize(function () {
+        emitResizeIfNeeded();
+      });
+
+      let fitFrame = null;
+      function scheduleFit() {
+        if (fitFrame !== null) return;
+        fitFrame = requestAnimationFrame(function () {
+          fitFrame = null;
+          try {
+            fitAddon.fit();
+            emitResizeIfNeeded();
+          } catch (e) {}
+        });
+      }
+
+      const resizeObserver = new ResizeObserver(function () {
+        scheduleFit();
+      });
+      resizeObserver.observe(container);
+      window.addEventListener('resize', scheduleFit);
+
+      container.addEventListener('mousedown', function () {
+        post('focus', {});
+        setTimeout(function () { term.focus(); }, 0);
+      });
+
+      window.__ptyOutput = function (base64) {
+        try {
+          term.write(base64ToUint8Array(base64));
+        } catch (err) {
+          console.error('ptyOutput error:', err);
+        }
+      };
+
+      window.__pasteText = function (base64) {
+        try {
+          const text = base64ToUtf8(base64);
+          if (text) term.paste(text);
+        } catch (err) {
+          console.error('pasteText error:', err);
+        }
+      };
+
+      window.__setFontSize = function (size) {
+        term.options.fontSize = size;
+        scheduleFit();
+      };
+
+      window.__focusTerminal = function () {
+        term.focus();
+      };
+
+      window.__fitTerminal = function () {
+        scheduleFit();
+      };
+
+      window.__getSelection = function () {
+        return term.hasSelection() ? term.getSelection() : '';
+      };
+
+      window.__selectAll = function () {
+        term.selectAll();
+      };
+
+      window.__resetTerminal = function () {
+        term.reset();
+        scheduleFit();
+      };
+
+      requestAnimationFrame(function () {
+        fitAddon.fit();
+        lastCols = term.cols;
+        lastRows = term.rows;
+        term.focus();
+        post('ready', { cols: term.cols, rows: term.rows });
+      });
+    })();
+  </script>
+</body>
+</html>

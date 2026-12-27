@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POWER // TELEMETRY</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --border: #0b2f35;
+      --border-hi: #006c82;
+      --cyan: #00eef5;
+      --cyan-soft: #91f8ff;
+      --cyan-dim: #006c82;
+      --magenta: #ff3aa8;
+      --green: #00ff82;
+      --amber: #ffb84d;
+      --red: #ff4578;
+      --white: #ebfcff;
+      --fg: #cdf5f0;
+      --slate: #62848c;
+      --track: #081e23;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: "SF Mono", Menlo, Monaco, ui-monospace, monospace;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 12px 14px 10px 14px;
+      overflow: hidden;
+    }
+
+    /* Subtle Blade Runner scanline sheen */
+    .frame::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0, 238, 255, 0.018) 3px,
+        rgba(0, 238, 255, 0.018) 4px
+      );
+      z-index: 10;
+    }
+
+    /* Corner HUD ticks */
+    .corner {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      z-index: 11;
+    }
+    .corner.tl { top: -1px; left: -1px; border-top: 1px solid var(--cyan-dim); border-left: 1px solid var(--cyan-dim); }
+    .corner.tr { top: -1px; right: -1px; border-top: 1px solid var(--cyan-dim); border-right: 1px solid var(--cyan-dim); }
+    .corner.bl { bottom: -1px; left: -1px; border-bottom: 1px solid var(--cyan-dim); border-left: 1px solid var(--cyan-dim); }
+    .corner.br { bottom: -1px; right: -1px; border-bottom: 1px solid var(--cyan-dim); border-right: 1px solid var(--cyan-dim); }
+
+    /* Header (draggable region) */
+    .header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border);
+      cursor: grab;
+      flex-shrink: 0;
+    }
+
+    .title-line {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      line-height: 1.2;
+    }
+    .title-cyan { color: var(--cyan); }
+    .title-slash { color: var(--magenta); margin: 0 3px; }
+    .title-white { color: var(--white); }
+
+    .status-line {
+      margin-top: 4px;
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      color: var(--slate);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pulse-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 6px var(--green);
+      animation: pulse 2.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.82); }
+    }
+
+    .status-online { color: var(--green); font-weight: 600; }
+    .status-tag { color: var(--cyan-soft); }
+
+    .refresh-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--cyan-dim);
+      font-family: inherit;
+      font-size: 12px;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, transform 0.25s;
+      flex-shrink: 0;
+    }
+    .refresh-btn:hover {
+      color: var(--cyan);
+      border-color: var(--cyan-dim);
+    }
+    .refresh-btn.spinning {
+      animation: spin 0.6s linear;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Devices list */
+    .devices {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 8px 0 6px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-hi) transparent;
+    }
+    .devices::-webkit-scrollbar { width: 3px; }
+    .devices::-webkit-scrollbar-track { background: transparent; }
+    .devices::-webkit-scrollbar-thumb { background: var(--border-hi); }
+
+    .device-card {
+      position: relative;
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(0, 238, 255, 0.028) 0%, rgba(0, 0, 0, 0) 100%);
+      padding: 7px 10px 7px 9px;
+      transition: border-color 0.2s, box-shadow 0.2s, opacity 0.15s;
+      cursor: grab;
+      flex-shrink: 0;
+    }
+    .device-card:hover {
+      border-color: var(--border-hi);
+    }
+    .device-card.low {
+      border-color: rgba(255, 69, 120, 0.45);
+      background: linear-gradient(180deg, rgba(255, 58, 168, 0.05) 0%, rgba(0, 0, 0, 0) 100%);
+    }
+    .device-card.dragging {
+      cursor: grabbing;
+      opacity: 0.92;
+      border-color: var(--cyan);
+      background: #020d10;
+      box-shadow: 0 0 14px rgba(0, 238, 255, 0.28);
+      z-index: 50;
+    }
+    .drag-placeholder {
+      border: 1px dashed var(--magenta);
+      background: rgba(255, 58, 168, 0.05);
+      flex-shrink: 0;
+    }
+    .drag-grip {
+      color: var(--border-hi);
+      font-size: 11px;
+      line-height: 1;
+      letter-spacing: -1px;
+      margin-right: -2px;
+      flex-shrink: 0;
+      opacity: 0.55;
+      transition: opacity 0.15s, color 0.15s;
+    }
+    .device-card:hover .drag-grip,
+    .device-card.dragging .drag-grip {
+      opacity: 1;
+      color: var(--cyan);
+    }
+
+    .device-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Circular Apple-Batteries-style neon gauge */
+    .ring-wrap {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+    }
+    .ring-svg {
+      width: 38px;
+      height: 38px;
+      transform: rotate(-90deg);
+    }
+    .ring-bg {
+      fill: none;
+      stroke: var(--track);
+      stroke-width: 3;
+    }
+    .ring-fg {
+      fill: none;
+      stroke-width: 3;
+      stroke-linecap: butt;
+      transition: stroke-dashoffset 0.5s ease, stroke 0.3s ease;
+    }
+    .ring-icon {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ring-icon svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .device-info {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .device-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--white);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: 0.01em;
+    }
+
+    .device-meta {
+      margin-top: 2px;
+      font-size: 10px;
+      color: var(--slate);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .sub-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 0 4px;
+      border: 1px solid var(--border);
+      color: var(--cyan-soft);
+      font-size: 9.5px;
+      line-height: 1.45;
+    }
+    .sub-pill .lbl { color: var(--slate); }
+
+    .pct-col {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .pct-value {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: baseline;
+      justify-content: flex-end;
+      gap: 2px;
+    }
+    .pct-sign {
+      font-size: 10.5px;
+      opacity: 0.78;
+    }
+    .bolt {
+      display: inline-block;
+      margin-right: 2px;
+      font-size: 12px;
+      color: var(--green);
+      animation: boltPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes boltPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    /* Segmented Blade Runner telemetry bar */
+    .bar-row {
+      margin-top: 6px;
+      display: grid;
+      grid-template-columns: repeat(20, 1fr);
+      gap: 2px;
+      height: 4px;
+    }
+    .seg {
+      background: var(--track);
+      transition: background-color 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .empty-state {
+      padding: 28px 10px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--slate);
+      border: 1px dashed var(--border);
+    }
+
+    /* Footer Mac telemetry matching agy-ascii-girl.py */
+    .footer {
+      flex-shrink: 0;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 10px;
+      line-height: 1.55;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .kv {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .k { color: var(--cyan-dim); letter-spacing: 0.06em; }
+    .v-white { color: var(--white); }
+    .v-cyan { color: var(--cyan-soft); }
+    .v-green { color: var(--green); }
+    .v-magenta { color: var(--magenta); }
+    .v-slate { color: var(--slate); }
+
+    .wave-line {
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9.5px;
+      color: var(--slate);
+    }
+    .wave-bars {
+      letter-spacing: 1px;
+      font-size: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+
+    <div class="header">
+      <div>
+        <div class="title-line">
+          <span class="title-cyan">POWER</span><span class="title-slash">//</span><span class="title-white">BATTERIES</span>
+        </div>
+        <div class="status-line">
+          <span class="pulse-dot"></span>
+          <span class="status-online">ONLINE</span>
+          <span>|</span>
+          <span class="status-tag" id="device-count">SCANNING...</span>
+        </div>
+      </div>
+      <button class="refresh-btn" id="refresh-btn" title="Refresh battery telemetry">↻</button>
+    </div>
+
+    <div class="devices" id="devices-list">
+      <div class="empty-state">INITIALIZING POWER TELEMETRY...</div>
+    </div>
+
+    <div class="footer">
+      <div class="kv-row">
+        <span class="kv"><span class="k">SRC</span> <span class="v-cyan" id="stat-source">—</span></span>
+        <span class="kv"><span class="k">HEALTH</span> <span class="v-green" id="stat-health">—</span></span>
+      </div>
+      <div class="kv-row">
+        <span class="kv"><span class="k">CYC</span> <span class="v-white" id="stat-cycles">—</span></span>
+        <span class="kv"><span class="k">DRAW</span> <span class="v-cyan" id="stat-watts">—</span></span>
+        <span class="kv"><span class="k">TEMP</span> <span class="v-slate" id="stat-temp">—</span></span>
+      </div>
+      <div class="wave-line">
+        <span><span class="v-magenta">&gt;&gt;</span> <span id="stat-sync">SYNC --:--:--</span></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      function post(type, payload) {
+        try {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.battery) {
+            window.webkit.messageHandlers.battery.postMessage(Object.assign({ type: type }, payload || {}));
+          }
+        } catch (e) {}
+      }
+
+      function decodeBase64Utf8(b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function colorForDevice(dev) {
+        if (dev.isCharging) return '#00ff82';
+        if (dev.percentage <= 20) return '#ff4578';
+        if (dev.percentage <= 40) return '#ffb84d';
+        if (dev.percentage >= 80) return '#00ff82';
+        return '#00eef5';
+      }
+
+      function iconSvg(category, color) {
+        const s = 'stroke="' + color + '" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"';
+        switch (category) {
+          case 'mac':
+            return '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5" ' + s + '/><path d="M1.5 19h21" ' + s + '/></svg>';
+          case 'airpods':
+            return '<svg viewBox="0 0 24 24"><path d="M8 6a3 3 0 1 0-3 3v9a1 1 0 0 0 2 0v-6h1a2 2 0 0 0 0-6z" ' + s + '/><path d="M16 6a3 3 0 1 1 3 3v9a1 1 0 0 1-2 0v-6h-1a2 2 0 0 1 0-6z" ' + s + '/></svg>';
+          case 'case':
+            return '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="4" ' + s + '/><path d="M4 10h16" ' + s + '/><circle cx="12" cy="14" r="1" fill="' + color + '"/></svg>';
+          case 'headphones':
+            return '<svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2" ' + s + '/><rect x="3" y="13" width="4" height="6" rx="1.5" ' + s + '/><rect x="17" y="13" width="4" height="6" rx="1.5" ' + s + '/></svg>';
+          case 'controller':
+            return '<svg viewBox="0 0 24 24"><path d="M6.5 8h11a3.5 3.5 0 0 1 3.4 4.3l-1 4.2a2.5 2.5 0 0 1-4.3 1l-1.6-1.8h-4l-1.6 1.8a2.5 2.5 0 0 1-4.3-1l-1-4.2A3.5 3.5 0 0 1 6.5 8z" ' + s + '/><path d="M8 11v3M6.5 12.5h3" ' + s + '/><circle cx="15.5" cy="11.5" r="0.8" fill="' + color + '"/><circle cx="17.5" cy="13.5" r="0.8" fill="' + color + '"/></svg>';
+          case 'keyboard':
+            return '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2" ' + s + '/><path d="M6 10h1M10 10h1M14 10h1M18 10h0M7 14h10" ' + s + '/></svg>';
+          case 'mouse':
+            return '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6" ' + s + '/><path d="M12 7v3" ' + s + '/></svg>';
+          case 'trackpad':
+            return '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" ' + s + '/><path d="M3 15h18" ' + s + '/></svg>';
+          case 'phone':
+            return '<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5" ' + s + '/><path d="M10.5 18h3" ' + s + '/></svg>';
+          case 'ipad':
+            return '<svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2" ' + s + '/><circle cx="12" cy="18.5" r="0.8" fill="' + color + '"/></svg>';
+          case 'watch':
+            return '<svg viewBox="0 0 24 24"><rect x="6.5" y="6" width="11" height="12" rx="2.5" ' + s + '/><path d="M9 6V3h6v3M9 18v3h6v-3" ' + s + '/></svg>';
+          default:
+            return '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="16" height="10" rx="1.5" ' + s + '/><path d="M21 10v4" ' + s + '/></svg>';
+        }
+      }
+
+      const RING_R = 16;
+      const RING_CIRC = 2 * Math.PI * RING_R;
+
+      function renderDeviceCard(dev) {
+        const pct = Math.max(0, Math.min(100, dev.percentage));
+        const color = colorForDevice(dev);
+        const dashOffset = RING_CIRC * (1 - pct / 100);
+        const filledSegs = Math.round(pct / 5);
+
+        let segsHtml = '';
+        for (let i = 0; i < 20; i++) {
+          if (i < filledSegs) {
+            segsHtml += '<div class="seg" style="background:' + color + ';box-shadow:0 0 4px ' + color + '66"></div>';
+          } else {
+            segsHtml += '<div class="seg"></div>';
+          }
+        }
+
+        let metaHtml = '';
+        if (dev.subLevels && dev.subLevels.length > 0) {
+          for (const sub of dev.subLevels) {
+            metaHtml += '<span class="sub-pill"><span class="lbl">' + escapeHtml(sub.label) + '</span>' + sub.percentage + '%</span>';
+          }
+          if (dev.isCharging) {
+            metaHtml += '<span style="color:#00ff82">CHARGING</span>';
+          }
+        } else if (dev.detail) {
+          const detailColor = dev.isCharging ? '#00ff82' : (pct <= 20 ? '#ff4578' : '#62848c');
+          metaHtml = '<span style="color:' + detailColor + '">' + escapeHtml(dev.detail) + '</span>';
+        } else {
+          metaHtml = '<span>' + escapeHtml(dev.transport || 'LINKED') + '</span>';
+        }
+
+        const boltHtml = dev.isCharging ? '<span class="bolt">⚡</span>' : '';
+        const lowClass = (!dev.isCharging && pct <= 20) ? ' low' : '';
+
+        return (
+          '<div class="device-card' + lowClass + '" data-device-id="' + escapeHtml(dev.id) + '">' +
+            '<div class="device-top">' +
+              '<div class="drag-grip" title="Drag to reorder">⋮⋮</div>' +
+              '<div class="ring-wrap">' +
+                '<svg class="ring-svg" viewBox="0 0 38 38">' +
+                  '<circle class="ring-bg" cx="19" cy="19" r="' + RING_R + '"/>' +
+                  '<circle class="ring-fg" cx="19" cy="19" r="' + RING_R + '" stroke="' + color + '" ' +
+                    'stroke-dasharray="' + RING_CIRC.toFixed(2) + '" ' +
+                    'stroke-dashoffset="' + dashOffset.toFixed(2) + '" ' +
+                    'style="filter:drop-shadow(0 0 3px ' + color + '88)"/>' +
+                '</svg>' +
+                '<div class="ring-icon">' + iconSvg(dev.category, color) + '</div>' +
+              '</div>' +
+              '<div class="device-info">' +
+                '<div class="device-name" title="' + escapeHtml(dev.name) + '">' + escapeHtml(dev.name) + '</div>' +
+                '<div class="device-meta">' + metaHtml + '</div>' +
+              '</div>' +
+              '<div class="pct-col">' +
+                '<div class="pct-value" style="color:' + color + '">' +
+                  boltHtml + '<span>' + pct + '</span><span class="pct-sign">%</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="bar-row">' + segsHtml + '</div>' +
+          '</div>'
+        );
+      }
+
+      let lastReportedHeight = 0;
+      function reportNaturalHeight() {
+        requestAnimationFrame(function () {
+          try {
+            const frame = document.querySelector('.frame');
+            const header = document.querySelector('.header');
+            const devicesEl = document.getElementById('devices-list');
+            const footer = document.querySelector('.footer');
+            if (!frame || !header || !devicesEl || !footer) return;
+
+            const csFrame = getComputedStyle(frame);
+            const csList = getComputedStyle(devicesEl);
+            const framePad = parseFloat(csFrame.paddingTop) + parseFloat(csFrame.paddingBottom) + 2;
+            const listPad = parseFloat(csList.paddingTop) + parseFloat(csList.paddingBottom);
+            const gap = parseFloat(csList.rowGap || csList.gap) || 7;
+
+            const children = Array.from(devicesEl.children);
+            let listContent = 0;
+            for (let i = 0; i < children.length; i++) {
+              listContent += children[i].getBoundingClientRect().height;
+              if (i > 0) listContent += gap;
+            }
+
+            const total = Math.ceil(
+              framePad +
+              header.getBoundingClientRect().height +
+              listPad +
+              listContent +
+              footer.getBoundingClientRect().height
+            );
+
+            if (total > 100 && Math.abs(total - lastReportedHeight) >= 2) {
+              lastReportedHeight = total;
+              post('contentHeight', { height: total });
+            }
+          } catch (e) {}
+        });
+      }
+
+      let isDragging = false;
+      let deferredSnapshotB64 = null;
+
+      function applySnapshot(b64) {
+        try {
+          const snap = JSON.parse(decodeBase64Utf8(b64));
+          const listEl = document.getElementById('devices-list');
+          const countEl = document.getElementById('device-count');
+
+          const devices = snap.devices || [];
+          countEl.textContent = devices.length + (devices.length === 1 ? ' DEVICE LINKED' : ' DEVICES LINKED');
+
+          if (devices.length === 0) {
+            listEl.innerHTML = '<div class="empty-state">NO BATTERY TELEMETRY DETECTED</div>';
+          } else {
+            listEl.innerHTML = devices.map(renderDeviceCard).join('');
+          }
+
+          const stats = snap.macStats || {};
+          const srcEl = document.getElementById('stat-source');
+          srcEl.textContent = (stats.powerSource || 'UNKNOWN').toUpperCase();
+          srcEl.className = (stats.powerSource === 'AC Power') ? 'v-green' : 'v-cyan';
+
+          document.getElementById('stat-health').textContent =
+            (stats.healthPercent != null) ? (stats.healthPercent + '%') : '—';
+          document.getElementById('stat-cycles').textContent =
+            (stats.cycleCount != null) ? String(stats.cycleCount) : '—';
+
+          const wattsEl = document.getElementById('stat-watts');
+          if (stats.watts != null) {
+            const sign = stats.watts > 0 ? '+' : '';
+            wattsEl.textContent = sign + stats.watts.toFixed(1) + 'W';
+            wattsEl.className = stats.watts >= 0 ? 'v-green' : 'v-cyan';
+          } else {
+            wattsEl.textContent = '—';
+          }
+
+          document.getElementById('stat-temp').textContent =
+            (stats.temperatureC != null) ? (stats.temperatureC.toFixed(1) + '°C') : '—';
+          document.getElementById('stat-sync').textContent = 'SYNC ' + (snap.timestamp || '--:--:--');
+
+          reportNaturalHeight();
+        } catch (err) {
+          console.error('Update error:', err);
+        }
+      }
+
+      window.__updateBatteries = function (b64) {
+        if (isDragging) {
+          deferredSnapshotB64 = b64;
+          return;
+        }
+        applySnapshot(b64);
+      };
+
+      // Pointer-based drag-to-reorder (works smoothly even on desktop-pinned WKWebView)
+      (function setupDragReorder() {
+        const listEl = document.getElementById('devices-list');
+        let dragCard = null;
+        let placeholder = null;
+        let startY = 0;
+        let offsetY = 0;
+        let cardLeft = 0;
+        let cardWidth = 0;
+        let moved = false;
+
+        listEl.addEventListener('mousedown', function (ev) {
+          if (ev.button !== 0) return;
+          const card = ev.target.closest('.device-card');
+          if (!card) return;
+          const allCards = listEl.querySelectorAll('.device-card');
+          if (allCards.length < 2) return;
+
+          ev.preventDefault();
+          const rect = card.getBoundingClientRect();
+          dragCard = card;
+          startY = ev.clientY;
+          offsetY = ev.clientY - rect.top;
+          cardLeft = rect.left;
+          cardWidth = rect.width;
+          moved = false;
+
+          placeholder = document.createElement('div');
+          placeholder.className = 'drag-placeholder';
+          placeholder.style.height = rect.height + 'px';
+
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+
+        function onMove(ev) {
+          if (!dragCard) return;
+          if (!moved && Math.abs(ev.clientY - startY) < 4) return;
+
+          if (!moved) {
+            moved = true;
+            isDragging = true;
+            dragCard.parentNode.insertBefore(placeholder, dragCard);
+            dragCard.classList.add('dragging');
+            dragCard.style.position = 'fixed';
+            dragCard.style.left = cardLeft + 'px';
+            dragCard.style.width = cardWidth + 'px';
+            dragCard.style.pointerEvents = 'none';
+          }
+
+          const top = ev.clientY - offsetY;
+          dragCard.style.top = top + 'px';
+
+          const siblings = Array.from(listEl.querySelectorAll('.device-card:not(.dragging)'));
+          let inserted = false;
+          for (const sib of siblings) {
+            const r = sib.getBoundingClientRect();
+            const mid = r.top + r.height / 2;
+            if (ev.clientY < mid) {
+              listEl.insertBefore(placeholder, sib);
+              inserted = true;
+              break;
+            }
+          }
+          if (!inserted) {
+            listEl.appendChild(placeholder);
+          }
+        }
+
+        function onUp() {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          if (!dragCard) return;
+
+          if (moved && placeholder && placeholder.parentNode) {
+            dragCard.classList.remove('dragging');
+            dragCard.style.position = '';
+            dragCard.style.left = '';
+            dragCard.style.top = '';
+            dragCard.style.width = '';
+            dragCard.style.pointerEvents = '';
+            placeholder.parentNode.insertBefore(dragCard, placeholder);
+            placeholder.remove();
+
+            const newOrder = Array.from(listEl.querySelectorAll('.device-card'))
+              .map(function (el) { return el.getAttribute('data-device-id'); })
+              .filter(Boolean);
+            post('reorder', { order: newOrder });
+          } else if (placeholder && placeholder.parentNode) {
+            placeholder.remove();
+          }
+
+          dragCard = null;
+          placeholder = null;
+          isDragging = false;
+          if (deferredSnapshotB64) {
+            const pending = deferredSnapshotB64;
+            deferredSnapshotB64 = null;
+            applySnapshot(pending);
+          }
+        }
+      })();
+
+      const refreshBtn = document.getElementById('refresh-btn');
+      refreshBtn.addEventListener('click', function () {
+        refreshBtn.classList.remove('spinning');
+        void refreshBtn.offsetWidth;
+        refreshBtn.classList.add('spinning');
+        post('refresh', {});
+      });
+
+      requestAnimationFrame(function () {
+        post('ready', {});
+      });
+    })();
+  </script>
+</body>
+</html>
